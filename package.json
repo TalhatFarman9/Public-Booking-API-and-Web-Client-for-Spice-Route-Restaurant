@@ -1,0 +1,19 @@
+{
+  "name": "spice-route-booking",
+  "version": "1.0.0",
+  "description": "Booking data model and API design for Spice Route Restaurant",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "migrate": "node scripts/migrate.js",
+    "seed": "node scripts/seed.js",
+    "db:reset": "node scripts/migrate.js && node scripts/seed.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
