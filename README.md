@@ -18,6 +18,12 @@ Availability is stored as **pre-generated slots with a seat counter** instead of
 ```bash
 npm run db:reset      # = npm run migrate + npm run seed
 ```
+
+Check that the sample data is consistent:
+```bash
+npm run verify
+```
+
 This creates `db/spice_route.db` (SQLite, git-ignored). Needs Node 22.5 or newer (`node -v`). No `npm install` needed yet.
 
 ## Sample data notice
