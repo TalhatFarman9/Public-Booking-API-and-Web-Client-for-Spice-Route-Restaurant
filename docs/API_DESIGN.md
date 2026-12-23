@@ -1,5 +1,7 @@
 # Spice Route Restaurant - Booking API Design
 
+> **Implementation status (Task 2):** availability, guest bookings (create / view / edit / cancel), staff login/logout/me, staff bookings (list / get / create / edit / status) and `GET /staff/users` are built. Slot, table and staff-user management (sections 4.3 to 4.5, except `GET /staff/users`) are designed but not built yet. The README lists exactly what runs.
+
 Version 1 - base URL `/api/v1` - JSON only (`Content-Type: application/json`).
 Schema: [`db/migrations/001_create_schema.sql`](../db/migrations/001_create_schema.sql) - ERD: [`ERD.md`](ERD.md)
 
@@ -20,7 +22,7 @@ Schema: [`db/migrations/001_create_schema.sql`](../db/migrations/001_create_sche
 { "error": { "code": "VALIDATION_FAILED", "message": "Human readable summary",
              "details": [ { "field": "party_size", "issue": "must be between 1 and 12" } ] } }
 ```
-`details` is only present for `422`.
+`details` is present for `422` (field errors) and for `400 INVALID_QUERY`. `request_id` is the same value as the `X-Request-Id` response header and appears in the server log line for that request.
 
 ### Common status codes
 

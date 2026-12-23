@@ -1,0 +1,52 @@
+// Small hand-written validation helpers. Each rule returns {ok: value} or {bad: "message"}.
+const { ApiError } = require('./errors');
+const ok = value => ({ ok: value }), bad = msg => ({ bad: msg });
+
+const int = (min, max) => v => {
+  if (typeof v !== 'number' || !Number.isInteger(v)) return bad('must be an integer');
+  return v < min || v > max ? bad(`must be between ${min} and ${max}`) : ok(v);
+};
+const str = (min, max) => v => {
+  if (typeof v !== 'string') return bad('must be a string');
+  const t = v.trim();
+  return t.length < min || t.length > max ? bad(min ? `must be ${min}-${max} characters` : `must be at most ${max} characters`) : ok(t);
+};
+const phone = () => v => {
+  if (typeof v !== 'string') return bad('must be a string');
+  const c = v.replace(/[\s-]/g, '');
+  if (!/^(\+92|0)3\d{9}$/.test(c)) return bad('must be a Pakistani mobile number like 03001234567 or +923001234567');
+  return ok('+92' + c.replace(/^(\+92|0)/, ''));
+};
+const email = () => v => {
+  if (typeof v !== 'string') return bad('must be a string');
+  const t = v.trim();
+  return t.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? bad('must be a valid email address (max 120 characters)') : ok(t);
+};
+const oneOf = vals => v => vals.includes(v) ? ok(v) : bad(`must be one of: ${vals.join(', ')}`);
+
+function validationError(details) { return new ApiError(422, 'VALIDATION_FAILED', 'One or more fields are invalid', details); }
+
+// rules: { field: { rule, required?, nullable?, emptyToNull? } }
+function parseBody(input, rules, { partial = false } = {}) {
+  if (input === null || typeof input !== 'object' || Array.isArray(input))
+    throw validationError([{ field: 'body', issue: 'must be a JSON object' }]);
+  const details = [], out = {};
+  for (const k of Object.keys(input)) if (!(k in rules)) details.push({ field: k, issue: 'unknown or not allowed field' });
+  for (const [k, r] of Object.entries(rules)) {
+    const v = input[k];
+    if (v === undefined) { if (r.required && !partial) details.push({ field: k, issue: 'is required' }); continue; }
+    if (v === null) { if (r.nullable) out[k] = null; else details.push({ field: k, issue: 'must not be null' }); continue; }
+    const res = r.rule(v);
+    if (res.bad) { details.push({ field: k, issue: res.bad }); continue; }
+    out[k] = r.emptyToNull && res.ok === '' ? null : res.ok;
+  }
+  if (partial && !details.length && !Object.keys(out).length)
+    details.push({ field: 'body', issue: 'send at least one field to change' });
+  if (details.length) throw validationError(details);
+  return out;
+}
+
+// Query-string values arrive as strings; problems are 400 (bad request), not 422.
+function queryError(details) { return new ApiError(400, 'INVALID_QUERY', 'One or more query parameters are invalid', details); }
+
+module.exports = { int, str, phone, email, oneOf, parseBody, validationError, queryError };

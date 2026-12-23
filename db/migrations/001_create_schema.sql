@@ -49,7 +49,7 @@ CREATE TABLE bookings (
   source           TEXT    NOT NULL CHECK (source IN ('online','phone','walk_in')),
   status           TEXT    NOT NULL DEFAULT 'confirmed'
                    CHECK (status IN ('confirmed','seated','completed','cancelled','no_show')),
-  party_size       INTEGER NOT NULL CHECK (party_size BETWEEN 1 AND 12),
+  party_size       INTEGER NOT NULL CHECK (party_size BETWEEN 1 AND 20),
   guest_name       TEXT    NOT NULL,
   guest_phone      TEXT    NOT NULL,                    -- normalised +923XXXXXXXXX
   guest_email      TEXT,

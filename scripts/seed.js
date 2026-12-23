@@ -30,7 +30,8 @@ const seatsTotal = tables.reduce((a, t) => a + t[2], 0);
 // --- slots: 5 fixed 90-minute seatings/day, 7 days back to 14 days ahead ---
 const seatings = [['12:00','13:30'],['13:30','15:00'],['18:00','19:30'],['19:30','21:00'],['21:00','22:30']];
 const insSlot = db.prepare(`INSERT INTO availability_slots (slot_date,start_time,end_time,seats_total,is_closed) VALUES (?,?,?,?,?)`);
-const today = new Date(); today.setUTCHours(0,0,0,0);
+const k = new Date(Date.now() + 5 * 3600e3);              // today in Asia/Karachi
+const today = new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate()));
 const slotRows = [];
 for (let d = -7; d <= 14; d++) {
   const date = new Date(today.getTime() + d * 864e5);
