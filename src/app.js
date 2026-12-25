@@ -1,3 +1,4 @@
+const path = require('path');
 const express = require('express');
 const { ApiError } = require('./errors');
 const { createLogger, requestLogging } = require('./logger');
@@ -18,6 +19,16 @@ function createApp(opts = {}) {
   api.use('/staff', staffRoutes({ loginLimit: limiter(lim.login) }));
   api.use('/', publicRoutes({ general: limiter(lim.general), createBookingLimit: limiter(lim.createBooking) }));
   app.use('/api/v1', api);
+
+  // The web client (plain HTML/JS in /public) is served by the same server, so it calls the API on the same origin.
+  app.use(express.static(path.join(__dirname, '..', 'public'), {
+    extensions: ['html'],                                  // /staff -> staff.html
+    setHeaders(res) {
+      res.set('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+      res.set('X-Content-Type-Options', 'nosniff');
+      res.set('Cache-Control', 'no-cache');
+    },
+  }));
 
   app.use((req, res, next) => next(new ApiError(404, 'NOT_FOUND', `No route for ${req.method} ${req.path}`)));
 

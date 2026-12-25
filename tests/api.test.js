@@ -47,6 +47,19 @@ test('health and unknown routes', async () => {
   assert.equal(n.status, 404); assert.equal(n.json.error.code, 'NOT_FOUND');
 });
 
+test('web client is served by the same server, with a strict CSP', async () => {
+  const root = base.replace('/api/v1', '');
+  for (const [url, needle] of [['/', 'Book a table'], ['/staff', 'Staff sign in'], ['/js/guest.js', 'loadSlots'], ['/css/app.css', '--green']]) {
+    const r = await fetch(root + url);
+    assert.equal(r.status, 200, url);
+    assert.ok((await r.text()).includes(needle), url);
+  }
+  const home = await fetch(root + '/');
+  assert.match(home.headers.get('content-security-policy'), /default-src 'self'/);
+  const miss = await fetch(root + '/nope.html');
+  assert.equal(miss.status, 404); assert.equal((await miss.json()).error.code, 'NOT_FOUND');
+});
+
 test('availability: success and every bad input', async () => {
   const slot = roomy();
   const ok = await call('GET', `/availability?date=${slot.slot_date}`);

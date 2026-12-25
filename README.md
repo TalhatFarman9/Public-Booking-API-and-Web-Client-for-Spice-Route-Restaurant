@@ -1,23 +1,72 @@
-# Spice Route Restaurant - Booking API
+# Spice Route Restaurant - Booking API and Web Client
 
-REST API for guests to see free seatings and book a table, and for staff to manage the day's bookings.
-Node.js + Express, SQLite (Node's built-in `node:sqlite`), no native packages to compile.
+A booking site in one repository: a **REST API** (Node.js + Express, SQLite via Node's built-in `node:sqlite`) and a **web client** (plain HTML, CSS and JavaScript, no build step) that talks only to that API.
+
+| Page | URL | For |
+|---|---|---|
+| Guest booking page | http://localhost:3000/ | pick a date, see free seatings, book, get a confirmation code |
+| Staff dashboard | http://localhost:3000/staff | log in, search, filter by date and status, page through bookings, cancel one |
+| API | http://localhost:3000/api/v1/... | used by both pages ([endpoint list](#endpoints-built)) |
 
 - **Design:** [API design document](docs/API_DESIGN.md) - [ERD](docs/ERD.md) - [SQL migrations](db/migrations)
 - **Architecture decision:** availability is stored as pre-generated slots with a seat counter ([why and trade-off](docs/API_DESIGN.md#5-architecture-decision)).
 
 > **Sample data notice:** everything created by `scripts/seed.js` is **generated sample data** (invented names, `+923000...` phone numbers, `@example.test` emails, rows marked `is_sample = 1`). Sample staff password for all accounts: `ChangeMe123!` - never use it in production.
 
-## Run it
-Needs Node 22.5 or newer (`node -v`).
+## Run the API and the client together
+The Express server serves the client files from `public/` as well as the API, so **one command starts both** and the pages call the API on the same address (no CORS setup, no second server).
+
 ```bash
 npm install            # installs express only
 npm run db:reset       # creates db/spice_route.db and loads generated sample data
-npm start              # http://localhost:3000   (PORT=4000 npm start to change)
-npm test               # 10 end-to-end tests on a temporary database
+npm start              # API + client on http://localhost:3000
+```
+Open http://localhost:3000/ for guests and http://localhost:3000/staff for staff. Staff login (sample data): `sana@spiceroute.example` / `ChangeMe123!`.
+
+## Other commands
+Needs Node 22.5 or newer (`node -v`).
+```bash
+npm start              # PORT=4000 npm start to use another port
+npm test               # 11 end-to-end tests on a temporary database
 npm run verify         # checks the sample data is consistent
 ```
 Sample staff logins (all use `ChangeMe123!`): `ayesha@spiceroute.example` (admin), `bilal@spiceroute.example` (manager), `sana@spiceroute.example` (host).
+
+## The web client
+
+### Guest page (`/`)
+1. Pick a **date** (today to 60 days ahead) and the **number of guests**. The page asks `GET /availability` and lists the free seatings for lunch and dinner, with a small bar showing how full each one is. Seatings that are full or too close to start are shown greyed out.
+2. Choose a seating, then fill in name, mobile number, optional email and requests. The form checks the same rules as the API and shows the message next to the field.
+3. **Confirm booking** calls `POST /bookings`. The page then shows the **booking code returned by the API** (for example `SR-WVCSM3`) and the one-time booking token. Reloading the page keeps the confirmation for the rest of the tab session.
+4. "Already booked?" at the bottom looks up a booking with its code and token and can cancel it.
+
+![Guest booking page](docs/screenshots/guest-booking.png)
+![Confirmation with the booking code returned by the API](docs/screenshots/guest-confirmation.png)
+
+### Staff page (`/staff`)
+- Shows a **login form** first. A wrong password shows an inline message. After login the token is kept in `sessionStorage` (it is gone when the tab closes) and sent as `Authorization: Bearer ...`.
+- The bookings table supports **search** (name, phone or code, with a short delay while typing), a **date filter** (starts on today; "All dates" clears it), a **status filter**, a choice of 10/20/50 rows and **Previous / Next paging** with "Showing 21-40 of 220".
+- **Cancel** opens a confirmation box with an optional reason and calls `POST /staff/bookings/{id}/status`. Only confirmed bookings show the button.
+- If the token is missing, wrong or expired, any call that returns `401` sends the person back to the login form with "Your session ended. Sign in again."
+
+![Staff login](docs/screenshots/staff-login.png)
+![Staff bookings table with search, date filter and paging](docs/screenshots/staff-bookings.png)
+
+### Loading, empty and error states
+Every API call shows one of these, so the page is never blank:
+
+| State | What the person sees | Screenshot |
+|---|---|---|
+| Loading | a spinner with text ("Checking free seatings...", "Loading bookings...") and disabled buttons while saving | - |
+| Empty | a plain message and a next step ("No seatings for this day", "See tomorrow", "No bookings match these filters", "Clear filters") | [guest](docs/screenshots/guest-empty-state.png), [staff](docs/screenshots/staff-empty-state.png) |
+| Error | the API's message (or "Can't reach the booking server" when offline), the `request_id` to quote, and a **Try again** button. A server crash (`5xx`) shows a calm generic message instead of technical details. | [guest](docs/screenshots/guest-error-state.png), [staff](docs/screenshots/staff-error-state.png) |
+
+Phone width works too: [mobile screenshot](docs/screenshots/guest-mobile.png).
+
+### How the client is built
+- `public/index.html`, `public/staff.html`, `public/css/app.css` and four small ES modules in `public/js/`: `api.js` (the only code that calls `fetch`, turns every failure into one error type), `ui.js` (DOM helpers, loading/empty/error blocks, dialog, toasts), `guest.js`, `staff.js`.
+- Text from the API is always inserted with `textContent`, never `innerHTML`, so booking notes cannot inject HTML. The server also sends a strict `Content-Security-Policy` (only scripts and styles from the same site).
+- The screenshots were taken from the running app with a headless browser, on generated sample data. The browser run also checked the whole flow: booking, cancelling, search, date filter, paging, failing requests and an expired token.
 
 ## Endpoints built
 Base path `/api/v1`. JSON in, JSON out. Every response has an `X-Request-Id` header.
@@ -229,7 +278,7 @@ Every request writes one JSON line, with a `request_id` that is also returned in
 To trace a failure: take the `request_id` from the error body, search the log for it. Unexpected `500` errors log the real message and stack under the same `request_id`, but the client only sees a generic message. Passwords, tokens and request bodies are never logged.
 
 ## Tests
-`npm test` starts the real app on a temporary database and checks success cases and every failure case: bad input (`400`/`422`), missing records (`404`), conflicts (`409`), missing/invalid/expired tokens (`401`), wrong role (`403`), hashed passwords, request ids and rate limiting.
+`npm test` starts the real app on a temporary database, checks that the client pages are served with a Content-Security-Policy, and tests success cases and every failure case: bad input (`400`/`422`), missing records (`404`), conflicts (`409`), missing/invalid/expired tokens (`401`), wrong role (`403`), hashed passwords, request ids and rate limiting.
 
 ## Project layout
 ```
@@ -239,6 +288,8 @@ src/routes/staff.js           staff endpoints
 src/services/bookings.js      booking rules (seats, cutoff, table, status flow) in transactions
 src/auth.js                   password hashing, sessions, requireStaff / requireRole
 src/validate.js, src/logger.js, src/ratelimit.js, src/time.js, src/db.js, src/errors.js
+public/                       web client: index.html (guest), staff.html, css/app.css, js/*.js
+docs/screenshots/             screenshots used in this README
 db/migrations/                001 schema, 002 staff sessions
 scripts/                      migrate, seed (generated sample data), verify
 tests/api.test.js             end-to-end tests

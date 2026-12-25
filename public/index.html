@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a table - Spice Route Restaurant</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f4d3a'/%3E%3Ccircle cx='11' cy='16' r='5' fill='%23e7a21b'/%3E%3Ccircle cx='22' cy='16' r='3' fill='%23fff1cf'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="site-head">
+  <a class="brand" href="/"><span>Spice Route</span></a>
+  <nav aria-label="Main"><a href="/" aria-current="page">Book a table</a><a href="/staff">Staff</a></nav>
+</header>
+
+<main>
+  <!-- Booking flow -->
+  <div class="layout" id="booking-view">
+    <section aria-labelledby="h-book">
+      <h1 id="h-book">Book a table</h1>
+      <p class="lede">Pick a day, choose a seating and tell us who is coming. Each seating lasts 90 minutes, and online bookings close 2 hours before it starts.</p>
+
+      <form id="booking-form" novalidate>
+        <fieldset>
+          <legend><span class="n">1</span> Day and party size</legend>
+          <div class="row">
+            <div class="field"><label for="date">Date</label><input id="date" name="date" type="date" required></div>
+            <div class="field"><label for="party">Guests</label>
+              <select id="party" name="party"></select></div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend><span class="n">2</span> Choose a seating</legend>
+          <div id="slots" aria-live="polite" aria-busy="true"></div>
+          <p class="err" id="err-slot" hidden></p>
+        </fieldset>
+
+        <fieldset>
+          <legend><span class="n">3</span> Your details</legend>
+          <div class="field" id="f-name"><label for="guest_name">Full name</label><input id="guest_name" name="guest_name" autocomplete="name" maxlength="80" required><p class="err" hidden></p></div>
+          <div class="row">
+            <div class="field" id="f-phone"><label for="guest_phone">Mobile number</label><input id="guest_phone" name="guest_phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0300 1234567" required><p class="err" hidden></p></div>
+            <div class="field" id="f-email"><label for="guest_email">Email <span class="opt">(optional)</span></label><input id="guest_email" name="guest_email" type="email" autocomplete="email" maxlength="120"><p class="err" hidden></p></div>
+          </div>
+          <div class="field" id="f-notes"><label for="special_requests">Special requests <span class="opt">(optional)</span></label><textarea id="special_requests" name="special_requests" maxlength="300"></textarea><p class="hint counter" id="notes-count">0 / 300</p><p class="err" hidden></p></div>
+        </fieldset>
+
+        <div class="banner banner-error" id="form-error" role="alert" hidden></div>
+        <p class="summary-line" id="summary-line">Pick a seating to continue.</p>
+        <button class="btn btn-primary" id="submit" type="submit" disabled>Confirm booking</button>
+      </form>
+
+      <details class="manage" id="manage">
+        <summary>Already booked? Find or cancel your booking</summary>
+        <form id="manage-form" novalidate>
+          <p class="hint">Use the booking code and the booking token you were shown when you booked.</p>
+          <div class="row">
+            <div class="field"><label for="m-ref">Booking code</label><input id="m-ref" autocomplete="off" placeholder="SR-ABC123"></div>
+            <div class="field"><label for="m-token">Booking token</label><input id="m-token" autocomplete="off"></div>
+          </div>
+          <button class="btn btn-secondary" id="m-find" type="submit">Find booking</button>
+        </form>
+        <div id="manage-result" aria-live="polite"></div>
+      </details>
+    </section>
+
+    <aside class="ticket" id="ticket" aria-label="Booking summary">
+      <div class="ticket-top" id="ticket-title">Your table</div>
+      <div class="ticket-body"><dl id="ticket-rows"></dl></div>
+      <div class="ticket-cut"></div>
+      <div class="ticket-foot" id="ticket-foot">Pick a seating and we will hold it once you confirm.</div>
+    </aside>
+  </div>
+
+  <!-- Confirmation -->
+  <section class="confirm" id="confirm-view" hidden aria-labelledby="h-done"></section>
+</main>
+<script type="module" src="/js/guest.js"></script>
+</body>
+</html>
