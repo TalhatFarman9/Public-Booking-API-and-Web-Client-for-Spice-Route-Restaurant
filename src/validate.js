@@ -31,7 +31,8 @@ function parseBody(input, rules, { partial = false } = {}) {
   if (input === null || typeof input !== 'object' || Array.isArray(input))
     throw validationError([{ field: 'body', issue: 'must be a JSON object' }]);
   const details = [], out = {};
-  for (const k of Object.keys(input)) if (!(k in rules)) details.push({ field: k, issue: 'unknown or not allowed field' });
+  // Object.hasOwn, not `in`: `in` also finds inherited names such as constructor and __proto__, which would slip through as "known" fields.
+  for (const k of Object.keys(input)) if (!Object.hasOwn(rules, k)) details.push({ field: k, issue: 'unknown or not allowed field' });
   for (const [k, r] of Object.entries(rules)) {
     const v = input[k];
     if (v === undefined) { if (r.required && !partial) details.push({ field: k, issue: 'is required' }); continue; }

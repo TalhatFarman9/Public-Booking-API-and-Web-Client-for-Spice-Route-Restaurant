@@ -57,3 +57,57 @@ test('A4 authorisation: a guest token only opens its own booking', async () => {
   assert.equal((await call('POST', `/bookings/${b.reference_code}/cancel`, { manage: a.manage_token })).status, 404);
   assert.equal(row(b.reference_code).status, 'confirmed');
 });
+
+// ---------------------------------------------------------------- B. Mass assignment
+const SERVER_FIELDS = { status: 'seated', source: 'walk_in', created_by: 1, id: 99999, reference_code: 'SR-HACKED', manage_token_hash: 'x', table_id: 1,
+  cancelled_at: '2020-01-01', cancel_reason: 'x', is_sample: 1, seats_booked: 0, created_at: '2000-01-01', updated_at: '2000-01-01' };
+
+test('B1 mass assignment: guests cannot set server-controlled fields when creating a booking', async () => {
+  const slot = t.makeSlot(50);
+  const before = t.count('SELECT COUNT(*) AS n FROM bookings');
+  for (const [k, v] of Object.entries(SERVER_FIELDS)) {
+    const r = await call('POST', '/bookings', { body: t.guest(slot, { [k]: v }) });
+    assert.equal(r.status, 422, k); assert.ok(r.json.error.details.some(d => d.field === k), k);
+  }
+  assert.equal(t.count('SELECT COUNT(*) AS n FROM bookings'), before);
+  const ok = await book(slot);                                           // the stored row got server values, not client ones
+  const stored = row(ok.reference_code);
+  assert.equal(stored.source, 'online'); assert.equal(stored.created_by, null); assert.equal(stored.status, 'confirmed'); assert.equal(stored.is_sample, 0);
+});
+
+test('B2 mass assignment: names that exist on every JavaScript object are rejected as unknown fields', async () => {
+  const slot = t.makeSlot(50);
+  const base = t.guest(slot);
+  for (const key of ['constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
+    const r = await call('POST', '/bookings', { body: { ...base, [key]: 1 } });
+    assert.equal(r.status, 422, key); assert.ok(r.json.error.details.some(d => d.field === key), key);
+  }
+  const proto = JSON.stringify(base).slice(0, -1) + ',"__proto__":{"status":"seated"}}';          // JSON.parse makes this an own key
+  const r = await call('POST', '/bookings', { body: proto });
+  assert.equal(r.status, 422); assert.ok(r.json.error.details.some(d => d.field === '__proto__'));
+  assert.equal(({}).status, undefined);                                                           // nothing leaked into Object.prototype
+});
+
+test('B3 mass assignment: guests cannot change protected fields when updating a booking', async () => {
+  const slot = t.makeSlot(50); const b = await book(slot);
+  const before = row(b.reference_code);
+  for (const [k, v] of Object.entries({ ...SERVER_FIELDS, guest_name: 'Someone Else', guest_phone: '03001112222' })) {
+    const r = await call('PATCH', `/bookings/${b.reference_code}`, { manage: b.manage_token, body: { [k]: v } });
+    assert.equal(r.status, 422, k);
+  }
+  assert.deepEqual(row(b.reference_code), before);
+  assert.equal((await call('PATCH', `/bookings/${b.reference_code}`, { manage: b.manage_token, body: { party_size: 3, special_requests: 'Quiet table' } })).status, 200);   // allowed fields still work
+});
+
+test('B4 mass assignment: staff cannot overwrite identity, status or ownership fields through edit or create', async () => {
+  const staff = await t.login('sana'); const slot = t.makeSlot(50); const b = await book(slot);
+  const id = row(b.reference_code).id, before = row(b.reference_code);
+  const forbiddenOnEdit = { ...SERVER_FIELDS }; delete forbiddenOnEdit.table_id;                  // table_id is a legitimate staff edit
+  for (const [k, v] of Object.entries(forbiddenOnEdit)) assert.equal((await call('PATCH', `/staff/bookings/${id}`, { token: staff, body: { [k]: v } })).status, 422, 'edit ' + k);
+  assert.deepEqual(row(b.reference_code), before);
+  for (const [k, v] of Object.entries({ status: 'completed', created_by: 1, reference_code: 'SR-HACKED', manage_token_hash: 'x', id: 5 }))
+    assert.equal((await call('POST', '/staff/bookings', { token: staff, body: { slot_id: slot.id, party_size: 2, source: 'walk_in', guest_name: 'Walk In', [k]: v } })).status, 422, 'create ' + k);
+  assert.equal((await call('POST', `/staff/bookings/${id}/status`, { token: staff, body: { status: 'cancelled', party_size: 99 } })).status, 422);
+  const made = await call('POST', '/staff/bookings', { token: staff, body: { slot_id: slot.id, party_size: 2, source: 'walk_in', guest_name: 'Walk In' } });
+  assert.equal(made.status, 201); assert.equal(made.json.created_by, 3);                          // taken from the token (Sana is staff id 3), never from the body
+});
