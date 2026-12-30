@@ -276,3 +276,23 @@ test('F6 client: the web client never writes API text as HTML', () => {
   }
   for (const f of ['index.html', 'staff.html']) assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')), f + ' has an inline script');
 });
+
+// ---------------------------------------------------------------- G. Default credentials
+test('G1 secrets: the sample-data script refuses to run in production', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-prod-'));
+  const env = { ...process.env, DB_FILE: path.join(dir, 'p.db'), NODE_ENV: 'production' };
+  execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'migrate.js')], { env: { ...env, NODE_ENV: 'test' }, stdio: 'ignore' });   // build the empty tables the normal way
+  let err; try { execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'seed.js')], { env, stdio: 'pipe' }); } catch (e) { err = e; }
+  assert.ok(err, 'seed.js should exit with an error');
+  assert.match(String(err.stderr), /refus/i);
+  const { DatabaseSync } = require('node:sqlite');
+  assert.equal(new DatabaseSync(env.DB_FILE).prepare('SELECT COUNT(*) AS n FROM staff_users').get().n, 0);   // no default accounts were created
+});
+
+test('G2 secrets: the migrate script (which recreates the database) refuses to run in production and keeps the file', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mig-prod-')), 'keep.db');
+  fs.writeFileSync(file, 'precious data');
+  let err; try { execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'migrate.js')], { env: { ...process.env, DB_FILE: file, NODE_ENV: 'production' }, stdio: 'pipe' }); } catch (e) { err = e; }
+  assert.ok(err, 'migrate.js should exit with an error'); assert.match(String(err.stderr), /refus/i);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'precious data');
+});

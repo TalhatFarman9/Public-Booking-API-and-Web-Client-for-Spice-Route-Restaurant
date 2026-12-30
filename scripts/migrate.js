@@ -1,4 +1,6 @@
 // Applies every .sql file in db/migrations in order. Usage: npm run migrate
+// Safety: this script recreates (deletes) the database. Never allow it on a production server.
+if (process.env.NODE_ENV === 'production') { console.error('Refusing to run: this script recreates (deletes) the database, and NODE_ENV is production.'); process.exit(1); }
 const fs = require('fs'), path = require('path'), { DatabaseSync } = require('node:sqlite');
 const dbFile = process.env.DB_FILE || path.join(__dirname, '..', 'db', 'spice_route.db');
 const dir = path.join(__dirname, '..', 'db', 'migrations');

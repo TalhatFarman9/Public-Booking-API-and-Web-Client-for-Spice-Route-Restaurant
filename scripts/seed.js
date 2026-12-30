@@ -1,6 +1,8 @@
 // GENERATED SAMPLE DATA - every name, phone and email here is invented.
 // Deterministic: same output every run (seeded random generator).
 // Usage: npm run seed   (run after npm run migrate)
+// Safety: this script loads generated sample data with default passwords. Never allow it on a production server.
+if (process.env.NODE_ENV === 'production') { console.error('Refusing to run: this script loads generated sample data with default passwords, and NODE_ENV is production.'); process.exit(1); }
 const path = require('path'), crypto = require('crypto'), { DatabaseSync } = require('node:sqlite');
 const dbFile = process.env.DB_FILE || path.join(__dirname, '..', 'db', 'spice_route.db');
 const db = new DatabaseSync(dbFile); db.exec('PRAGMA foreign_keys = ON');
