@@ -123,3 +123,62 @@ test('C1 robustness: removing a phone number is a clean 422 on online bookings, 
   const cleared = await call('PATCH', `/staff/bookings/${walk.json.id}`, { token: staff, body: { guest_phone: null } });
   assert.equal(cleared.status, 200); assert.equal(cleared.json.guest_phone, null);                // allowed for walk-ins
 });
+
+// ---------------------------------------------------------------- D. Injection through search and filters
+test('D1 injection: SQL in the staff search box is treated as plain text', async () => {
+  const staff = await t.login('sana'); const bookings = () => t.count('SELECT COUNT(*) AS n FROM bookings'), n0 = bookings();
+  const hashes = t.db.prepare('SELECT password_hash FROM staff_users').all().map(r => r.password_hash);
+  const payloads = [`' OR '1'='1`, `' OR 1=1 --`, `"; DROP TABLE bookings; --`, `%' UNION SELECT password_hash FROM staff_users --`, `\\`, `[`, `x' ESCAPE 'x`];
+  for (const q of payloads) {
+    const r = await call('GET', `/staff/bookings?q=${encodeURIComponent(q)}`, { token: staff });
+    assert.equal(r.status, 200, q); assert.equal(r.json.meta.total, 0, 'no row should match ' + JSON.stringify(q));
+    for (const h of hashes) assert.ok(!r.text.includes(h));
+  }
+  assert.equal(bookings(), n0);
+});
+
+test('D2 injection: LIKE wildcards typed in search are matched literally', async () => {
+  const staff = await t.login('sana');
+  for (const q of ['%', '_', 'SR-%', '%%', '_ _']) assert.equal((await call('GET', `/staff/bookings?q=${encodeURIComponent(q)}`, { token: staff })).json.meta.total, 0, q);
+  const slot = t.makeSlot(50); const b = await book(slot, { guest_name: '100% Real_Name' });
+  assert.equal((await call('GET', `/staff/bookings?q=${encodeURIComponent('100% Real_')}`, { token: staff })).json.meta.total, 1);
+  assert.equal((await call('GET', `/staff/bookings?q=${encodeURIComponent('100X Real')}`, { token: staff })).json.meta.total, 0);
+  assert.equal((await call('GET', `/staff/bookings?q=${b.reference_code}`, { token: staff })).json.meta.total, 1);
+});
+
+test('D3 injection: every filter and path parameter is validated before it reaches the database', async () => {
+  const staff = await t.login('sana');
+  const bad = ["status=confirmed' OR '1'='1", "source=x'--", "date=2026-12-26' OR 1=1", "from=1;DROP TABLE bookings", "to=2026-13-45", "slot_id=1 OR 1=1", "slot_id=1;DROP",
+    "page=1 OR 1=1", "page=0", "per_page=-1", "per_page=1e3", "per_page=101", "status[]=confirmed", "q[$ne]=x", "date[$gt]=2020-01-01", "status=confirmed&status=seated", "q=" + 'a'.repeat(61), "q=" + encodeURIComponent('a\u0000b'), "q=" + encodeURIComponent('a\u0007b')];
+  for (const qs of bad) {
+    const r = await call('GET', `/staff/bookings?${qs}`, { token: staff });
+    assert.equal(r.status, 400, qs); assert.equal(r.json.error.code, 'INVALID_QUERY', qs);
+  }
+  for (const id of ["1 OR 1=1", "1;DROP", "-1", "1.5", "0x1", "9999999999"]) assert.equal((await call('GET', `/staff/bookings/${encodeURIComponent(id)}`, { token: staff })).status, 400, id);
+  for (const qs of ["date=2026-12-26' OR 1=1", "date=2026-12-26&party_size=1 OR 1=1", "date=2026-12-26&party_size=1.5", "date[]=2026-12-26", "party_size[]=2"]) assert.equal((await call('GET', `/availability?${qs}`)).status, 400, qs);
+  assert.equal((await call('GET', `/bookings/${encodeURIComponent("SR-1' OR '1'='1")}`, { manage: 'x' })).status, 404);
+  assert.equal((await call('POST', '/staff/auth/login', { body: { email: "' OR 1=1 --", password: "' OR '1'='1" } })).status, 401);
+  assert.equal((await call('POST', '/staff/auth/login', { body: { email: { $ne: '' }, password: { $ne: '' } } })).status, 422);
+});
+
+test('D4 injection: hostile text is stored and returned exactly as typed (parameterised queries)', async () => {
+  const staff = await t.login('sana'); const slot = t.makeSlot(50);
+  const name = `Robert'); DROP TABLE bookings;--`, note = `<img src=x onerror=alert(1)> ' OR 1=1`;
+  const b = await call('POST', '/bookings', { body: t.guest(slot, { guest_name: name, special_requests: note }) });
+  assert.equal(b.status, 201); assert.equal(b.json.guest_name, name); assert.equal(b.json.special_requests, note);
+  const found = await call('GET', `/staff/bookings?q=${encodeURIComponent("Robert')")}`, { token: staff });
+  assert.equal(found.json.meta.total, 1); assert.equal(found.json.data[0].guest_name, name);
+  assert.ok(t.count('SELECT COUNT(*) AS n FROM bookings') > 0);                                    // the table is still there
+  assert.match(found.headers.get('content-type'), /^application\/json/);                           // never served as HTML
+});
+
+test('D5 injection: control characters (including NUL, which cuts strings short in C code) are rejected in text fields', async () => {
+  const slot = t.makeSlot(50); const before = t.count('SELECT COUNT(*) AS n FROM bookings');
+  for (const [field, value] of [['guest_name', 'Bob\u0000Evil'], ['special_requests', 'a\u0007b'], ['guest_email', 'a\u0000@b.co'], ['guest_phone', '0300\u00001234567']]) {
+    const r = await call('POST', '/bookings', { body: t.guest(slot, { [field]: value }) });
+    assert.equal(r.status, 422, field); assert.ok(r.json.error.details.some(x => x.field === field), field);
+  }
+  assert.equal(t.count('SELECT COUNT(*) AS n FROM bookings'), before);
+  const ok = await call('POST', '/bookings', { body: t.guest(slot, { special_requests: 'Line one\nLine two\tTabbed' }) });          // ordinary new lines and tabs are fine
+  assert.equal(ok.status, 201);
+});

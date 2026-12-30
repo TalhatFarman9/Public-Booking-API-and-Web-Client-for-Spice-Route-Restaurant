@@ -150,7 +150,11 @@ function listForStaff(f) {
   if (f.slot_id) add('b.slot_id = ?', f.slot_id);
   if (f.status) add('b.status = ?', f.status);
   if (f.source) add('b.source = ?', f.source);
-  if (f.q) { const like = `%${f.q}%`; where.push('(b.guest_name LIKE ? OR b.guest_phone LIKE ? OR b.reference_code LIKE ?)'); params.push(like, like, like); }
+  if (f.q) {
+    // The search text is data: % and _ typed by staff are matched literally (escaped with \), so "%" cannot list every booking.
+    const like = '%' + f.q.replace(/[\\%_]/g, '\\$&') + '%';
+    where.push("(b.guest_name LIKE ? ESCAPE '\\' OR b.guest_phone LIKE ? ESCAPE '\\' OR b.reference_code LIKE ? ESCAPE '\\')"); params.push(like, like, like);
+  }
   const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const total = db.prepare(`SELECT COUNT(*) AS n FROM bookings b JOIN availability_slots s ON s.id = b.slot_id ${w}`).get(...params).n;
   const rows = db.prepare(`${SELECT} ${w} ORDER BY s.slot_date, s.start_time, b.id LIMIT ? OFFSET ?`).all(...params, f.per_page, (f.page - 1) * f.per_page);

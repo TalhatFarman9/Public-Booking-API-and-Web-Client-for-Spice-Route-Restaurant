@@ -2,7 +2,7 @@ const express = require('express');
 const { db } = require('../db');
 const { ApiError } = require('../errors');
 const { sha256, verifyPassword, DUMMY_HASH, createSession, requireStaff, requireRole } = require('../auth');
-const { int, str, phone, email, oneOf, parseBody, queryError } = require('../validate');
+const { int, str, phone, email, oneOf, parseBody, queryError, hasControl } = require('../validate');
 const { validDate } = require('../time');
 const svc = require('../services/bookings');
 
@@ -59,7 +59,7 @@ module.exports = ({ loginLimit }) => {
     if (q.status !== undefined) { if (!STATUSES.includes(q.status)) details.push({ field: 'status', issue: `must be one of: ${STATUSES.join(', ')}` }); else f.status = q.status; }
     if (q.source !== undefined) { if (!['online', 'phone', 'walk_in'].includes(q.source)) details.push({ field: 'source', issue: 'must be one of: online, phone, walk_in' }); else f.source = q.source; }
     if (q.slot_id !== undefined) { if (!/^\d{1,9}$/.test(q.slot_id)) details.push({ field: 'slot_id', issue: 'must be a whole number' }); else f.slot_id = Number(q.slot_id); }
-    if (q.q !== undefined) { if (typeof q.q !== 'string' || q.q.length < 1 || q.q.length > 60) details.push({ field: 'q', issue: 'must be 1-60 characters' }); else f.q = q.q; }
+    if (q.q !== undefined) { if (typeof q.q !== 'string' || q.q.length < 1 || q.q.length > 60 || hasControl(q.q)) details.push({ field: 'q', issue: 'must be 1-60 characters without control characters' }); else f.q = q.q; }
     f.page = 1; f.per_page = 20;
     if (q.page !== undefined) { if (!/^\d{1,6}$/.test(q.page) || Number(q.page) < 1) details.push({ field: 'page', issue: 'must be 1 or more' }); else f.page = Number(q.page); }
     if (q.per_page !== undefined) { if (!/^\d{1,3}$/.test(q.per_page) || Number(q.per_page) < 1 || Number(q.per_page) > 100) details.push({ field: 'per_page', issue: 'must be between 1 and 100' }); else f.per_page = Number(q.per_page); }
