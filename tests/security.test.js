@@ -111,3 +111,15 @@ test('B4 mass assignment: staff cannot overwrite identity, status or ownership f
   const made = await call('POST', '/staff/bookings', { token: staff, body: { slot_id: slot.id, party_size: 2, source: 'walk_in', guest_name: 'Walk In' } });
   assert.equal(made.status, 201); assert.equal(made.json.created_by, 3);                          // taken from the token (Sana is staff id 3), never from the body
 });
+
+// ---------------------------------------------------------------- C. Unhandled database error
+test('C1 robustness: removing a phone number is a clean 422 on online bookings, never a 500', async () => {
+  const staff = await t.login('sana'); const slot = t.makeSlot(50); const b = await book(slot);
+  const id = row(b.reference_code).id;
+  const r = await call('PATCH', `/staff/bookings/${id}`, { token: staff, body: { guest_phone: null } });
+  assert.equal(r.status, 422); assert.ok(r.json.error.details.some(d => d.field === 'guest_phone'));
+  assert.equal(row(b.reference_code).guest_phone, '+' + '92' + b.guest_phone.slice(3));
+  const walk = await call('POST', '/staff/bookings', { token: staff, body: { slot_id: slot.id, party_size: 2, source: 'walk_in', guest_name: 'Walk In', guest_phone: '03005550001' } });
+  const cleared = await call('PATCH', `/staff/bookings/${walk.json.id}`, { token: staff, body: { guest_phone: null } });
+  assert.equal(cleared.status, 200); assert.equal(cleared.json.guest_phone, null);                // allowed for walk-ins
+});

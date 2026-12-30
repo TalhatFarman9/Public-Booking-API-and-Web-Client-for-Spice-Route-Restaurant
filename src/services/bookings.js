@@ -103,6 +103,10 @@ function updateBooking(id, changes, { isStaff, staffId = null }) {
     const phone = changes.guest_phone ?? b.guest_phone;
     if (slotChanged || (changes.guest_phone && changes.guest_phone !== b.guest_phone)) assertNoDuplicate(slotId, phone, b.id);
     const set = { ...changes };
+    if (changes.guest_phone === null) {                              // the column is NOT NULL: only walk-ins may have no phone
+      if (b.source !== 'walk_in') throw new ApiError(422, 'VALIDATION_FAILED', 'One or more fields are invalid', [{ field: 'guest_phone', issue: 'cannot be removed from phone and online bookings' }]);
+      set.guest_phone = '';
+    }
     if (slotChanged && changes.table_id === undefined) set.table_id = null;           // old table belongs to the old seating
     const tableId = set.table_id !== undefined ? set.table_id : b.table_id;
     if (tableId && (set.table_id !== undefined || seatsChanged)) assertTable(tableId, party, slotId, b.id);
