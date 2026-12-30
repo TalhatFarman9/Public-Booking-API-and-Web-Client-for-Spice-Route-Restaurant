@@ -134,7 +134,7 @@ All require `Authorization: Bearer <token>` except login. Missing/expired token 
 **`POST /staff/auth/login`** - public, rate limited 5 attempts/min per IP.
 Request `{ "email": "ayesha@spiceroute.example", "password": "..." }`
 `200` `{ "token": "...", "expires_in": 28800, "user": { "id": 1, "name": "Ayesha Khan", "role": "admin" } }`
-Errors: `422` missing fields; `401` wrong email/password or inactive account (same message for both); `429`.
+Errors: `422` missing fields; `401` wrong email/password or inactive account (same message for both); `429` (more than 5 tries a minute from one IP, or `TOO_MANY_ATTEMPTS` after 5 wrong passwords for one account, locked for 15 minutes, with `Retry-After`).
 
 **`POST /staff/auth/logout`** -> `204`.
 **`GET /staff/me`** -> `200` `{ "id": 1, "name": "...", "email": "...", "role": "admin" }`.

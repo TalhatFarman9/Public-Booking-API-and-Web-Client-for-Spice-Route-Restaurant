@@ -12,7 +12,8 @@
     "seed": "node scripts/seed.js",
     "db:reset": "node scripts/migrate.js && node scripts/seed.js",
     "verify": "node scripts/verify.js",
-    "test": "node --test --test-reporter=spec \"tests/*.test.js\""
+    "test": "node --test --test-reporter=spec \"tests/*.test.js\"",
+    "test:coverage": "node --test --experimental-test-coverage --test-reporter=spec \"tests/*.test.js\""
   },
   "keywords": [],
   "author": "",

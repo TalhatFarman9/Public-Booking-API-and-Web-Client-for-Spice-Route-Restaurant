@@ -9,6 +9,7 @@ A booking site in one repository: a **REST API** (Node.js + Express, SQLite via 
 | API | http://localhost:3000/api/v1/... | used by both pages ([endpoint list](#endpoints-built)) |
 
 - **Design:** [API design document](docs/API_DESIGN.md) - [ERD](docs/ERD.md) - [SQL migrations](db/migrations)
+- **Security:** [security review note](docs/SECURITY_REVIEW.md) (what was checked, found, fixed, and what risk remains).
 - **Architecture decision:** availability is stored as pre-generated slots with a seat counter ([why and trade-off](docs/API_DESIGN.md#5-architecture-decision)).
 
 > **Sample data notice:** everything created by `scripts/seed.js` is **generated sample data** (invented names, `+923000...` phone numbers, `@example.test` emails, rows marked `is_sample = 1`). Sample staff password for all accounts: `ChangeMe123!` - never use it in production.
@@ -27,7 +28,8 @@ Open http://localhost:3000/ for guests and http://localhost:3000/staff for staff
 Needs Node 22.5 or newer (`node -v`).
 ```bash
 npm start              # PORT=4000 npm start to use another port
-npm test               # 11 end-to-end tests on a temporary database
+npm test               # 43 automated tests on a temporary database (see Tests below)
+npm run test:coverage  # the same tests, with a line-coverage table
 npm run verify         # checks the sample data is consistent
 ```
 Sample staff logins (all use `ChangeMe123!`): `ayesha@spiceroute.example` (admin), `bilal@spiceroute.example` (manager), `sana@spiceroute.example` (host).
@@ -268,7 +270,10 @@ The token stops working immediately (`GET /staff/me` -> `401`).
 - **Guest tokens** (`manage_token`) work the same way: shown once, hash stored.
 - **Authentication vs authorisation:** `requireStaff` (is there a valid token? else `401`) runs on every `/staff` route except login; `requireRole('admin')` (is this role allowed? else `403`) guards admin routes.
 - **No overbooking:** seats are reserved with one atomic SQL update inside a transaction, and the database also has `CHECK (seats_booked <= seats_total)`.
-- Rate limits: login 5/min, create booking 10/hour, public routes 60/min per IP (`429`).
+- Rate limits: login 5/min, create booking 10/hour, public routes 60/min per IP (`429`). On top of that, **5 wrong passwords lock one account for 15 minutes** (`429 TOO_MANY_ATTEMPTS`), so rotating IP addresses does not help a password guesser.
+- **Responses** carry `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; no CORS headers are sent, so other websites cannot read the API from a browser.
+- **Inputs:** unknown fields are rejected (no mass assignment), control characters are rejected, and every SQL value is a bound parameter. Staff search treats `%` and `_` as plain text.
+- **Review:** see the [security review note](docs/SECURITY_REVIEW.md) for what was checked, what was found, what was fixed and which risks remain.
 
 ## Request logging
 Every request writes one JSON line, with a `request_id` that is also returned in the `X-Request-Id` header and in every error body. A client may send its own `X-Request-Id` (letters, digits, `. _ -`, max 64) and it will be reused.
@@ -278,7 +283,70 @@ Every request writes one JSON line, with a `request_id` that is also returned in
 To trace a failure: take the `request_id` from the error body, search the log for it. Unexpected `500` errors log the real message and stack under the same `request_id`, but the client only sees a generic message. Passwords, tokens and request bodies are never logged.
 
 ## Tests
-`npm test` starts the real app on a temporary database, checks that the client pages are served with a Content-Security-Policy, and tests success cases and every failure case: bad input (`400`/`422`), missing records (`404`), conflicts (`409`), missing/invalid/expired tokens (`401`), wrong role (`403`), hashed passwords, request ids and rate limiting.
+One command runs everything:
+```bash
+npm test
+```
+It starts the real app on a temporary database (sample data) and calls it over HTTP. No setup, no server to start first. It needs Node 22.5 or newer. Current result: **43 tests, 43 passed, 0 failed** (about 5 seconds).
+
+```
+✔ health and unknown routes
+✔ web client is served by the same server, with a strict CSP
+✔ availability: success and every bad input
+✔ guest booking life cycle: create, view, edit, cancel
+✔ create booking: validation errors list every bad field
+✔ create booking: missing slot, duplicate, full, closed and cutoff
+✔ staff auth: login, hashed passwords, token required, logout
+✔ staff role check: only admin can list users
+✔ staff bookings: list filters, errors, get, edit, status flow
+✔ request id: generated, echoed, in error bodies and in logs
+✔ rate limit returns 429 with Retry-After
+✔ flow: guest books -> slot no longer offered -> staff sees it -> staff cancels -> slot offered again
+✔ flow: guest cancels their own booking and the seats return
+✔ slot already taken: simultaneous requests never overbook
+✔ bad input is rejected with the right status and changes nothing
+✔ missing or wrong token is rejected, for guests and for staff
+✔ cancel returns the real cancellation time (regression: it was read in the server's local time zone)
+✔ A1 authorisation: every staff route rejects a missing, malformed or unknown token
+✔ A2 authorisation: roles are enforced (admin-only route)
+✔ A3 authorisation: deactivated staff and expired sessions are locked out immediately
+✔ A4 authorisation: a guest token only opens its own booking
+✔ B1 mass assignment: guests cannot set server-controlled fields when creating a booking
+✔ B2 mass assignment: names that exist on every JavaScript object are rejected as unknown fields
+✔ B3 mass assignment: guests cannot change protected fields when updating a booking
+✔ B4 mass assignment: staff cannot overwrite identity, status or ownership fields through edit or create
+✔ C1 robustness: removing a phone number is a clean 422 on online bookings, never a 500
+✔ D1 injection: SQL in the staff search box is treated as plain text
+✔ D2 injection: LIKE wildcards typed in search are matched literally
+✔ D3 injection: every filter and path parameter is validated before it reaches the database
+✔ D4 injection: hostile text is stored and returned exactly as typed (parameterised queries)
+✔ D5 injection: control characters (including NUL, which cuts strings short in C code) are rejected in text fields
+✔ E1 sessions: expired sessions are removed from the database at the next login
+✔ E2 password guessing: 5 wrong passwords lock that account for a while, other accounts are unaffected
+✔ E3 password guessing: a correct login resets the failure counter
+✔ E4 passwords are compared exactly as typed (spaces are part of a password)
+✔ F1 headers: API responses are not cacheable and not sniffed, and reveal no framework
+✔ F2 CORS: no other website is allowed to read the API from a browser
+✔ F3 errors: an unexpected server error shows no internals to the client, only to the log
+✔ F4 size limits: an oversized body is refused with 413
+✔ F5 logging: passwords, staff tokens and guest tokens never appear in the log
+✔ F6 client: the web client never writes API text as HTML
+✔ G1 secrets: the sample-data script refuses to run in production
+✔ G2 secrets: the migrate script (which recreates the database) refuses to run in production and keeps the file
+ℹ tests 43
+ℹ pass 43
+ℹ fail 0
+```
+
+What the three test files cover:
+
+| File | Covers |
+|---|---|
+| `tests/flow.test.js` | the booking story end to end: guest books -> the slot is no longer offered -> staff finds the booking -> staff cancels -> the slot is offered again; guest cancel; six simultaneous requests for a 4-seat slot (never overbooks); every kind of bad input; missing or wrong tokens |
+| `tests/api.test.js` | each endpoint: success, validation errors, missing records, conflicts, login, roles, request ids, rate limit, the web client files |
+| `tests/security.test.js` | the security review: authorisation on every staff route, mass assignment, injection through search and filters, sessions and password guessing, headers, error leakage, logging, client HTML sinks, production safety. Test names start with the review item (A1, B2, D2...), see [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) |
+
+`npm run test:coverage` prints a line-coverage table: every file in `src/` is at 100% of lines except `logger.js` (83%: tests use a custom log writer instead of the console one).
 
 ## Project layout
 ```
@@ -292,8 +360,8 @@ public/                       web client: index.html (guest), staff.html, css/ap
 docs/screenshots/             screenshots used in this README
 db/migrations/                001 schema, 002 staff sessions
 scripts/                      migrate, seed (generated sample data), verify
-tests/api.test.js             end-to-end tests
-docs/                         API design document, ERD
+tests/                        flow.test.js, api.test.js, security.test.js, helpers.js
+docs/                         API design document, ERD, SECURITY_REVIEW.md
 ```
 
 ## Windows note
