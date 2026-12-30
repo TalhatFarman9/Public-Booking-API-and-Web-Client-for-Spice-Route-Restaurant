@@ -12,7 +12,7 @@
     "seed": "node scripts/seed.js",
     "db:reset": "node scripts/migrate.js && node scripts/seed.js",
     "verify": "node scripts/verify.js",
-    "test": "node --test tests/api.test.js"
+    "test": "node --test --test-reporter=spec \"tests/*.test.js\""
   },
   "keywords": [],
   "author": "",
