@@ -1,4 +1,4 @@
-// Small DOM helpers. Text is always inserted with textContent, never innerHTML, so API data cannot inject markup.
+// Small DOM helpers. Text is always inserted with textContent, never as HTML, so API data cannot inject markup.
 import { ApiError, toApiError } from './api.js';
 
 export function h(tag, attrs = {}, ...kids) {

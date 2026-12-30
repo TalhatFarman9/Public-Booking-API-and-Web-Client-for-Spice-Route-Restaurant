@@ -15,6 +15,8 @@ function createApp(opts = {}) {
   app.use(express.json({ limit: '10kb' }));
 
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
+  // Every API response: never cached (login and booking responses carry secrets) and never content-sniffed.
+  app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); res.set('X-Content-Type-Options', 'nosniff'); next(); });
   const api = express.Router();
   api.use('/staff', staffRoutes({ loginLimit: limiter(lim.login) }));
   api.use('/', publicRoutes({ general: limiter(lim.general), createBookingLimit: limiter(lim.createBooking) }));

@@ -215,3 +215,64 @@ test('E4 passwords are compared exactly as typed (spaces are part of a password)
   assert.equal(ok.status, 200);
   assert.equal((await call('POST', '/staff/auth/login', { body: { email: 'space@spiceroute.example', password: 'two spaces' } })).status, 401);
 });
+
+// ---------------------------------------------------------------- F. Responses, errors, secrets, client
+function rawGet(urlPath, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(t.root() + urlPath, { method: 'GET', headers }, res => { res.resume(); res.on('end', () => resolve(res)); });
+    req.on('error', reject); req.end();
+  });
+}
+
+test('F1 headers: API responses are not cacheable and not sniffed, and reveal no framework', async () => {
+  const slot = t.makeSlot(10);
+  const responses = [await call('POST', '/staff/auth/login', { body: { email: 'sana@spiceroute.example', password: 'ChangeMe123!' } }),
+    await call('POST', '/bookings', { body: t.guest(slot) }), await call('GET', `/availability?date=${slot.slot_date}`), await call('GET', '/staff/bookings'), await call('GET', '/nope')];
+  for (const r of responses) {
+    assert.equal(r.headers.get('cache-control'), 'no-store', r.status + ' cache-control');
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(r.headers.get('x-powered-by'), null);
+  }
+});
+
+test('F2 CORS: no other website is allowed to read the API from a browser', async () => {
+  const res = await rawGet('/api/v1/availability?date=2030-01-01', { Origin: 'https://evil.example' });
+  assert.equal(res.headers['access-control-allow-origin'], undefined);
+  assert.equal(res.headers['access-control-allow-credentials'], undefined);
+});
+
+test('F3 errors: an unexpected server error shows no internals to the client, only to the log', async () => {
+  const original = t.db.prepare.bind(t.db);
+  t.db.prepare = () => { throw new Error('boom: secret table path /var/db/spice'); };
+  let r;
+  try { r = await call('GET', '/availability?date=' + t.addDays(t.todayKarachi(), 5)); } finally { delete t.db.prepare; }
+  assert.equal(typeof t.db.prepare, 'function'); assert.equal(t.db.prepare.bind(t.db).toString(), original.toString());
+  assert.equal(r.status, 500); assert.equal(r.json.error.code, 'INTERNAL_ERROR');
+  assert.ok(!r.text.includes('boom') && !r.text.includes('/var/db') && !r.text.includes('at '));
+  assert.ok(t.logs.some(l => l.request_id === r.json.error.request_id && String(l.stack).includes('boom')));
+});
+
+test('F4 size limits: an oversized body is refused with 413', async () => {
+  const r = await call('POST', '/bookings', { body: JSON.stringify({ guest_name: 'x'.repeat(11 * 1024) }) });
+  assert.equal(r.status, 413); assert.equal(r.json.error.code, 'PAYLOAD_TOO_LARGE');
+});
+
+test('F5 logging: passwords, staff tokens and guest tokens never appear in the log', async () => {
+  const login = await call('POST', '/staff/auth/login', { body: { email: 'sana@spiceroute.example', password: 'ChangeMe123!' } });
+  const slot = t.makeSlot(10); const b = await book(slot);
+  await call('GET', `/bookings/${b.reference_code}`, { manage: b.manage_token });
+  await call('GET', '/staff/me', { token: login.json.token });
+  const everything = JSON.stringify(t.logs);
+  for (const secret of ['ChangeMe123!', login.json.token, b.manage_token]) assert.ok(!everything.includes(secret), 'a secret was logged');
+  assert.ok(t.logs.length > 0 && t.logs.every(l => l.request_id || l.message));
+});
+
+test('F6 client: the web client never writes API text as HTML', () => {
+  const dir = path.join(__dirname, '..', 'public', 'js');
+  for (const f of fs.readdirSync(dir)) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    for (const banned of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function', 'dangerouslySetInnerHTML'])
+      assert.ok(!src.includes(banned), `${f} uses ${banned}`);
+  }
+  for (const f of ['index.html', 'staff.html']) assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8')), f + ' has an inline script');
+});
