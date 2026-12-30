@@ -3,7 +3,7 @@ const { db } = require('../db');
 const { ApiError } = require('../errors');
 const { sha256, safeEqualHex } = require('../auth');
 const { int, str, phone, email, parseBody, queryError } = require('../validate');
-const { todayKarachi, addDays, at, validDate } = require('../time');
+const { todayKarachi, addDays, at, validDate, isoFromDb } = require('../time');
 const svc = require('../services/bookings');
 
 const createRules = {
@@ -76,7 +76,7 @@ module.exports = ({ general, createBookingLimit }) => {
     const b = loadOwnBooking(req);
     const { reason } = parseBody(req.body, { reason: { rule: str(0, 200), nullable: true, emptyToNull: true } });
     const done = svc.changeStatus(b.id, { status: 'cancelled', reason }, { isStaff: false });
-    res.json({ reference_code: done.reference_code, status: done.status, cancelled_at: new Date(Date.parse(done.updated_at)).toISOString() });
+    res.json({ reference_code: done.reference_code, status: done.status, cancelled_at: isoFromDb(done.cancelled_at) });
   });
 
   return r;

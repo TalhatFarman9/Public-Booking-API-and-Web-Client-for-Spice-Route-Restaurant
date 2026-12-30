@@ -116,3 +116,12 @@ test('missing or wrong token is rejected, for guests and for staff', async () =>
   assert.equal((await call('POST', `/staff/bookings/${id}/status`, { body: { status: 'cancelled' } })).status, 401);
   assert.equal(t.db.prepare('SELECT status FROM bookings WHERE id = ?').get(id).status, 'confirmed');   // the unauthorised call did nothing
 });
+
+test('cancel returns the real cancellation time (regression: it was read in the server\'s local time zone)', async () => {
+  const slot = t.makeSlot(4);
+  const b = await call('POST', '/bookings', { body: t.guest(slot) });
+  const r = await call('POST', `/bookings/${b.json.reference_code}/cancel`, { manage: b.json.manage_token, body: {} });
+  const stored = t.db.prepare('SELECT cancelled_at FROM bookings WHERE reference_code = ?').get(b.json.reference_code).cancelled_at;   // SQLite stores UTC
+  assert.equal(r.json.cancelled_at, new Date(stored.replace(' ', 'T') + 'Z').toISOString());
+  assert.ok(Math.abs(Date.parse(r.json.cancelled_at) - Date.now()) < 60e3, 'cancelled_at should be within a minute of now');
+});
