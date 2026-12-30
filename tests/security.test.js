@@ -182,3 +182,36 @@ test('D5 injection: control characters (including NUL, which cuts strings short 
   const ok = await call('POST', '/bookings', { body: t.guest(slot, { special_requests: 'Line one\nLine two\tTabbed' }) });          // ordinary new lines and tabs are fine
   assert.equal(ok.status, 201);
 });
+
+// ---------------------------------------------------------------- E. Sessions and password guessing
+test('E1 sessions: expired sessions are removed from the database at the next login', async () => {
+  t.db.prepare("INSERT INTO staff_sessions (token_hash, staff_id, expires_at) VALUES ('old1', 1, '2020-01-01T00:00:00.000Z'), ('old2', 2, '2020-01-02T00:00:00.000Z')").run();
+  await t.login('ayesha');
+  assert.equal(t.count("SELECT COUNT(*) AS n FROM staff_sessions WHERE expires_at < '2021-01-01'"), 0);
+  assert.ok(t.count('SELECT COUNT(*) AS n FROM staff_sessions') >= 1);                             // live sessions are kept
+});
+
+test('E2 password guessing: 5 wrong passwords lock that account for a while, other accounts are unaffected', async () => {
+  const wrong = email => call('POST', '/staff/auth/login', { body: { email, password: 'guess' } });
+  for (let i = 0; i < 5; i++) assert.equal((await wrong('usman@spiceroute.example')).status, 401, 'attempt ' + (i + 1));
+  const locked = await call('POST', '/staff/auth/login', { body: { email: 'usman@spiceroute.example', password: 'ChangeMe123!' } });      // even the right password
+  assert.equal(locked.status, 429); assert.equal(locked.json.error.code, 'TOO_MANY_ATTEMPTS'); assert.ok(Number(locked.headers.get('retry-after')) > 0);
+  assert.equal((await call('POST', '/staff/auth/login', { body: { email: 'USMAN@SpiceRoute.example', password: 'ChangeMe123!' } })).status, 429);   // case does not matter
+  assert.ok(await t.login('sana'));                                                                // another account still signs in
+});
+
+test('E3 password guessing: a correct login resets the failure counter', async () => {
+  const wrong = () => call('POST', '/staff/auth/login', { body: { email: 'ayesha@spiceroute.example', password: 'guess' } });
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 4; i++) assert.equal((await wrong()).status, 401);
+    assert.equal((await call('POST', '/staff/auth/login', { body: { email: 'ayesha@spiceroute.example', password: 'ChangeMe123!' } })).status, 200, 'round ' + round);
+  }
+});
+
+test('E4 passwords are compared exactly as typed (spaces are part of a password)', async () => {
+  const { hashPassword } = require('../src/auth');
+  t.db.prepare("INSERT INTO staff_users (name, email, password_hash, role) VALUES ('Space Pass', 'space@spiceroute.example', ?, 'host')").run(hashPassword('  two spaces  '));
+  const ok = await call('POST', '/staff/auth/login', { body: { email: 'space@spiceroute.example', password: '  two spaces  ' } });
+  assert.equal(ok.status, 200);
+  assert.equal((await call('POST', '/staff/auth/login', { body: { email: 'space@spiceroute.example', password: 'two spaces' } })).status, 401);
+});

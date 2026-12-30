@@ -19,6 +19,7 @@ const DUMMY_HASH = hashPassword('not-a-real-password');   // used so unknown ema
 
 const SESSION_HOURS = 8;
 function createSession(staffId) {
+  db.prepare('DELETE FROM staff_sessions WHERE expires_at <= ?').run(new Date().toISOString());   // expired sessions are useless: do not let them pile up
   const token = crypto.randomBytes(32).toString('hex');
   const expires = new Date(Date.now() + SESSION_HOURS * 3600e3).toISOString();
   db.prepare('INSERT INTO staff_sessions (token_hash, staff_id, expires_at) VALUES (?,?,?)').run(sha256(token), staffId, expires);

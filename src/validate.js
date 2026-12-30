@@ -15,6 +15,8 @@ const str = (min, max) => v => {
   const t = v.trim();
   return t.length < min || t.length > max ? bad(min ? `must be ${min}-${max} characters` : `must be at most ${max} characters`) : ok(t);
 };
+// Like str() but without trimming: used for passwords, where spaces are part of the secret.
+const raw = (min, max) => v => typeof v !== 'string' ? bad('must be a string') : v.length < min || v.length > max ? bad(`must be ${min}-${max} characters`) : ok(v);
 const phone = () => v => {
   if (typeof v !== 'string') return bad('must be a string');
   if (hasControl(v)) return bad('must not contain control characters');
@@ -56,4 +58,4 @@ function parseBody(input, rules, { partial = false } = {}) {
 // Query-string values arrive as strings; problems are 400 (bad request), not 422.
 function queryError(details) { return new ApiError(400, 'INVALID_QUERY', 'One or more query parameters are invalid', details); }
 
-module.exports = { hasControl, int, str, phone, email, oneOf, parseBody, validationError, queryError };
+module.exports = { hasControl, int, str, raw, phone, email, oneOf, parseBody, validationError, queryError };

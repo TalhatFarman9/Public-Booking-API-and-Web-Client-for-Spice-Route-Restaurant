@@ -2,7 +2,7 @@ const express = require('express');
 const { db } = require('../db');
 const { ApiError } = require('../errors');
 const { sha256, verifyPassword, DUMMY_HASH, createSession, requireStaff, requireRole } = require('../auth');
-const { int, str, phone, email, oneOf, parseBody, queryError, hasControl } = require('../validate');
+const { int, str, raw, phone, email, oneOf, parseBody, queryError, hasControl } = require('../validate');
 const { validDate } = require('../time');
 const svc = require('../services/bookings');
 
@@ -29,15 +29,39 @@ function loadBooking(req) {
   return b;
 }
 
+// Per-account guard against password guessing. The per-IP limiter alone does not stop an attacker who rotates addresses.
+const MAX_FAILURES = 5, LOCK_MS = 15 * 60e3;
+function loginGuard() {
+  const failures = new Map();                                         // email -> { count, resetAt }
+  const key = email => email.trim().toLowerCase();
+  return {
+    retryAfter(email) {                                               // seconds left if the account is locked, else 0
+      const f = failures.get(key(email));
+      if (!f || f.resetAt <= Date.now()) return 0;
+      return f.count >= MAX_FAILURES ? Math.ceil((f.resetAt - Date.now()) / 1000) : 0;
+    },
+    fail(email) {
+      if (failures.size > 5000) for (const [k, v] of failures) if (v.resetAt <= Date.now()) failures.delete(k);
+      const k = key(email), f = failures.get(k);
+      if (!f || f.resetAt <= Date.now()) failures.set(k, { count: 1, resetAt: Date.now() + LOCK_MS }); else f.count++;
+    },
+    ok(email) { failures.delete(key(email)); },
+  };
+}
+
 module.exports = ({ loginLimit }) => {
   const r = express.Router();
+  const guard = loginGuard();
 
   // ---- auth ----
   r.post('/auth/login', loginLimit, (req, res) => {
-    const { email: mail, password } = parseBody(req.body, { email: { rule: str(1, 120), required: true }, password: { rule: str(1, 200), required: true } });
+    const { email: mail, password } = parseBody(req.body, { email: { rule: str(1, 120), required: true }, password: { rule: raw(1, 200), required: true } });
+    const wait = guard.retryAfter(mail);
+    if (wait) { res.set('Retry-After', String(wait)); throw new ApiError(429, 'TOO_MANY_ATTEMPTS', 'Too many failed sign-ins for this account. Try again in a few minutes.'); }
     const user = db.prepare('SELECT * FROM staff_users WHERE email = ? COLLATE NOCASE').get(mail);
     const good = verifyPassword(password, user ? user.password_hash : DUMMY_HASH);   // always hash-compare: same timing for unknown email
-    if (!user || !good || !user.is_active) throw new ApiError(401, 'INVALID_CREDENTIALS', 'Wrong email or password');
+    if (!user || !good || !user.is_active) { guard.fail(mail); throw new ApiError(401, 'INVALID_CREDENTIALS', 'Wrong email or password'); }
+    guard.ok(mail);
     const session = createSession(user.id);
     db.prepare("UPDATE staff_users SET last_login_at = datetime('now') WHERE id = ?").run(user.id);
     res.json({ token: session.token, expires_in: session.expires_in, user: { id: user.id, name: user.name, role: user.role } });
